@@ -3,28 +3,38 @@ package winylka.event;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-import winylka.service.OrderNotificationService;
+import org.springframework.web.client.RestClient;
+import winylka.dto.OrderShippedRequest;
+import org.springframework.beans.factory.annotation.Value;
 
 @Component
 public class OrderShippedEventListener {
 
-    private final OrderNotificationService notificationService;
+    private final RestClient restClient;
 
     public OrderShippedEventListener(
-            OrderNotificationService notificationService
+            RestClient.Builder builder,
+            @Value("${app.notification-service.url}") String notificationServiceUrl
     ) {
-        this.notificationService = notificationService;
+        this.restClient = builder
+                .baseUrl(notificationServiceUrl)
+                .build();
     }
 
-    @TransactionalEventListener(
-            phase = TransactionPhase.AFTER_COMMIT
-    )
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handle(OrderShippedEvent event) {
-        notificationService.notifyOrderShipped(
+
+        OrderShippedRequest request = new OrderShippedRequest(
                 event.getOrderId(),
                 event.getCustomerFullName(),
                 event.getCustomerEmail(),
                 event.getTrackingNumber()
         );
+
+        restClient.post()
+                .uri("/api/notifications/order-shipped")
+                .body(request)
+                .retrieve()
+                .toBodilessEntity();
     }
 }
