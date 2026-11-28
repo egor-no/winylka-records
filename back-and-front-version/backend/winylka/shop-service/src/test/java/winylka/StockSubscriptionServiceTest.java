@@ -9,6 +9,8 @@ import winylka.model.Product;
 import winylka.model.StockSubscription;
 import winylka.model.StockSubscriptionType;
 import winylka.service.StockSubscriptionService;
+import winylka.client.NotificationClient;
+import winylka.dto.ProductRestockedRequest;
 
 import java.util.Collections;
 import java.util.List;
@@ -21,15 +23,18 @@ class StockSubscriptionServiceTest {
     private StockSubscriptionRepository subscriptionRepository;
     private ProductRepository productRepository;
     private StockSubscriptionService subscriptionService;
+    private NotificationClient notificationClient;
 
     @BeforeEach
     void setUp() {
         subscriptionRepository = mock(StockSubscriptionRepository.class);
         productRepository = mock(ProductRepository.class);
+        notificationClient = mock(NotificationClient.class);
 
         subscriptionService = new StockSubscriptionService(
                 subscriptionRepository,
-                productRepository
+                productRepository,
+                notificationClient
         );
     }
 
@@ -60,6 +65,14 @@ class StockSubscriptionServiceTest {
 
         assertEquals(1, savedSubscriptions.size());
         assertSame(subscription, savedSubscriptions.get(0));
+
+        verify(notificationClient).notifyProductRestocked(
+                new ProductRestockedRequest(
+                        productId,
+                        "test@mail.com",
+                        "OUT_OF_STOCK"
+                )
+        );
     }
 
     @Test
@@ -115,6 +128,14 @@ class StockSubscriptionServiceTest {
 
         assertEquals(1, savedSubscriptions.size());
         assertSame(subscription, savedSubscriptions.get(0));
+
+        verify(notificationClient).notifyProductRestocked(
+                new ProductRestockedRequest(
+                        productId,
+                        "test@mail.com",
+                        "STOCK_INCREASE"
+                )
+        );
     }
 
     @Test

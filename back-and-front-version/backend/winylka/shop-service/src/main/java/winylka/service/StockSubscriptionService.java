@@ -3,12 +3,19 @@ package winylka.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import winylka.client.NotificationClient;
+import winylka.dto.ProductRestockedRequest;
 import winylka.dto.StockSubscriptionResponse;
 import winylka.infra.ProductRepository;
 import winylka.infra.StockSubscriptionRepository;
 import winylka.model.Product;
 import winylka.model.StockSubscription;
 import winylka.model.StockSubscriptionType;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.client.RestClientException;
+import java.util.ArrayList;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -17,6 +24,9 @@ import java.util.regex.Pattern;
 
 @Service
 public class StockSubscriptionService {
+
+    private final NotificationClient notificationClient;
+    private static final Logger log = LoggerFactory.getLogger(StockSubscriptionService.class);
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
             "^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}$",
@@ -28,10 +38,12 @@ public class StockSubscriptionService {
 
     public StockSubscriptionService(
             StockSubscriptionRepository subscriptionRepository,
-            ProductRepository productRepository
+            ProductRepository productRepository,
+            NotificationClient notificationClient
     ) {
         this.subscriptionRepository = subscriptionRepository;
         this.productRepository = productRepository;
+        this.notificationClient = notificationClient;
     }
 
     @Transactional
@@ -120,30 +132,35 @@ public class StockSubscriptionService {
         }
 
         LocalDateTime notifiedAt = LocalDateTime.now();
+        List<StockSubscription> notifiedSubscriptions = new ArrayList<>();
 
-        List<StockSubscription> notifiedSubscriptions =
-                subscriptions.stream()
-                        .filter(subscription ->
-                                shouldNotify(
-                                        subscription,
-                                        oldStockQuantity,
-                                        newStockQuantity
-                                )
+        for (StockSubscription subscription : subscriptions) {
+
+            if (!shouldNotify(subscription, oldStockQuantity, newStockQuantity)) {
+                continue;
+            }
+
+            try {
+                notificationClient.notifyProductRestocked(
+                        new ProductRestockedRequest(
+                                productId,
+                                subscription.getEmail(),
+                                subscription.getType().name()
                         )
-                        .peek(subscription -> {
-                            System.out.println(
-                                    "RESTOCK NOTIFICATION: productId="
-                                            + productId
-                                            + ", email="
-                                            + subscription.getEmail()
-                                            + ", type="
-                                            + subscription.getType()
-                            );
+                );
 
-                            subscription.setActive(false);
-                            subscription.setNotifiedAt(notifiedAt);
-                        })
-                        .toList();
+                subscription.setActive(false);
+                subscription.setNotifiedAt(notifiedAt);
+
+                notifiedSubscriptions.add(subscription);
+            } catch (RestClientException e) {
+                log.error(
+                        "Failed to send restock notification. productId={}",
+                        productId,
+                        e
+                );
+            }
+        }
 
         if (!notifiedSubscriptions.isEmpty()) {
             subscriptionRepository.saveAll(notifiedSubscriptions);

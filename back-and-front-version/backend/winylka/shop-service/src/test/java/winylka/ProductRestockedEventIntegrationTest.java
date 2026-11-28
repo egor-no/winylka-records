@@ -13,6 +13,8 @@ import winylka.infra.StockSubscriptionRepository;
 import winylka.model.Product;
 import winylka.model.StockSubscription;
 import winylka.model.StockSubscriptionType;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import winylka.client.NotificationClient;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -35,6 +37,9 @@ class ProductRestockedEventIntegrationTest {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @MockBean
+    private NotificationClient notificationClient;
 
     @Test
     void shouldNotifyOutOfStockSubscriptionWhenStockChangesFromZeroToPositive() {
