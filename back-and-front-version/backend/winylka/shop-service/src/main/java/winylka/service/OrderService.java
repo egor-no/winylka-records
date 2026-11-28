@@ -20,11 +20,18 @@ public class OrderService {
     private final ProductService products;
     private final OrderRepository orderRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final StockReservationService stockReservationService;
 
-    public OrderService(ProductService products, OrderRepository orderRepository, ApplicationEventPublisher eventPublisher) {
+    public OrderService(
+            ProductService products,
+            OrderRepository orderRepository,
+            ApplicationEventPublisher eventPublisher,
+            StockReservationService stockReservationService
+    ) {
         this.products = products;
         this.orderRepository = orderRepository;
         this.eventPublisher = eventPublisher;
+        this.stockReservationService = stockReservationService;
     }
 
     @Transactional(readOnly = true)
@@ -137,6 +144,8 @@ public class OrderService {
             );
         }
 
+        String reservationKey = stockReservationService.reserve(requestedAmounts);
+
         for (Map.Entry<Integer, Integer> entry : requestedAmounts.entrySet()) {
             int productId = entry.getKey();
             int requestedAmount = entry.getValue();
@@ -149,37 +158,25 @@ public class OrderService {
                 );
             }
 
-            int stockQuantity = product.getStockQuantity() == null
-                    ? 0
-                    : product.getStockQuantity();
-
-            if (stockQuantity < requestedAmount) {
-                throw new IllegalArgumentException(
-                        "Only " + stockQuantity
-                                + " copies of \"" + product.getArtist()
-                                + " — " + product.getName()
-                                + "\" are available"
-                );
-            }
-
-            BigDecimal lineTotal = product.getPrice()
-                    .multiply(BigDecimal.valueOf(requestedAmount));
+            BigDecimal lineTotal = product.getPrice().multiply(BigDecimal.valueOf(requestedAmount));
 
             CustomerOrderItem item = new CustomerOrderItem();
-            item.setProduct(product);
+            item.setProductId(product.getId());
+            item.setArtist(product.getArtist());
+            item.setProductName(product.getName());
             item.setAmount(requestedAmount);
             item.setUnitPrice(product.getPrice());
             item.setLineTotal(lineTotal);
 
             order.addItem(item);
             total = total.add(lineTotal);
-
-            product.setStockQuantity(stockQuantity - requestedAmount);
         }
 
         order.setItemsTotal(total);
 
         CustomerOrder savedOrder = orderRepository.save(order);
+
+        stockReservationService.confirm(reservationKey, savedOrder.getId());
 
         return new OrderResponse(
                 savedOrder.getId(),
@@ -215,9 +212,9 @@ public class OrderService {
         var items = order.getItems()
                 .stream()
                 .map(item -> new AdminOrderItemResponse(
-                        item.getProduct().getId(),
-                        item.getProduct().getArtist(),
-                        item.getProduct().getName(),
+                        item.getProductId(),
+                        item.getArtist(),
+                        item.getProductName(),
                         item.getAmount(),
                         item.getUnitPrice(),
                         item.getLineTotal()

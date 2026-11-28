@@ -10,10 +10,12 @@ import winylka.infra.OrderRepository;
 import winylka.model.*;
 import winylka.service.OrderService;
 import winylka.service.ProductService;
+import winylka.service.StockReservationService;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -25,22 +27,25 @@ class OrderServiceTest {
     private OrderRepository orderRepository;
     private ApplicationEventPublisher eventPublisher;
     private OrderService orderService;
+    private StockReservationService stockReservationService;
 
     @BeforeEach
     void setUp() {
         productService = mock(ProductService.class);
         orderRepository = mock(OrderRepository.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
+        stockReservationService = mock(StockReservationService.class);
 
         orderService = new OrderService(
                 productService,
                 orderRepository,
-                eventPublisher
+                eventPublisher,
+                stockReservationService
         );
     }
 
     @Test
-    void shouldCreateOrderAndDecreaseStock() {
+    void shouldCreateOrderAndConfirmReservation() {
         Product product = new Product();
         product.setId(1);
         product.setArtist("Madonna");
@@ -59,15 +64,18 @@ class OrderServiceTest {
 
         OrderRequest request = createRequest(1, 2);
 
+        when(stockReservationService.reserve(Map.of(1, 2))).thenReturn("reservation-1");
         OrderResponse response = orderService.create(request);
 
         assertEquals(1001L, response.getOrderId());
         assertEquals(new BigDecimal("50.00"), response.getItemsTotal());
-        assertEquals(3, product.getStockQuantity());
 
-        ArgumentCaptor<CustomerOrder> captor =
-                ArgumentCaptor.forClass(CustomerOrder.class);
+        verify(stockReservationService).reserve(Map.of(1, 2));
+        verify(stockReservationService).confirm(
+                "reservation-1", 1001L
+        );
 
+        ArgumentCaptor<CustomerOrder> captor = ArgumentCaptor.forClass(CustomerOrder.class);
         verify(orderRepository).save(captor.capture());
 
         CustomerOrder savedOrder = captor.getValue();
@@ -81,7 +89,9 @@ class OrderServiceTest {
         assertEquals(new BigDecimal("25.00"), item.getUnitPrice());
         assertEquals(new BigDecimal("50.00"), item.getLineTotal());
         assertSame(savedOrder, item.getOrder());
-        assertSame(product, item.getProduct());
+        assertEquals(product.getId(), item.getProductId());
+        assertEquals(product.getArtist(), item.getArtist());
+        assertEquals(product.getName(), item.getProductName());
     }
 
     @Test
@@ -94,9 +104,12 @@ class OrderServiceTest {
                 1
         );
 
-        when(productService.findById(1)).thenReturn(product);
-
         OrderRequest request = createRequest(1, 2);
+
+        when(stockReservationService.reserve(Map.of(1, 2)))
+                .thenThrow(new IllegalArgumentException(
+                        "Only 1 copies of \"Madonna — Confessions on a Dance Floor\" are available"
+                ));
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
@@ -111,11 +124,16 @@ class OrderServiceTest {
         assertEquals(1, product.getStockQuantity());
 
         verify(orderRepository, never()).save(any());
+        verifyNoInteractions(productService);
+        verify(stockReservationService, never()).confirm(anyString(), anyLong());
     }
 
     @Test
     void shouldRejectOrderWithUnknownProduct() {
-        when(productService.findById(999)).thenReturn(null);
+        when(stockReservationService.reserve(Map.of(999, 1)))
+                .thenThrow(new IllegalArgumentException(
+                        "Unknown productId=999"
+                ));
 
         OrderRequest request = createRequest(999, 1);
 
@@ -159,6 +177,9 @@ class OrderServiceTest {
         );
 
         when(productService.findById(1)).thenReturn(product);
+
+        when(stockReservationService.reserve(Map.of(1, 2)))
+                .thenReturn("reservation-1");
 
         when(orderRepository.save(any(CustomerOrder.class)))
                 .thenAnswer(invocation -> {
@@ -552,10 +573,15 @@ class OrderServiceTest {
                 )
         );
 
+        when(stockReservationService.reserve(Map.of(1, 5))).thenReturn("reservation-1");
+
         OrderResponse response = orderService.create(request);
 
         assertEquals(new BigDecimal("125.00"), response.getItemsTotal());
-        assertEquals(5, product.getStockQuantity());
+
+        verify(stockReservationService).reserve(Map.of(1, 5));
+
+        verify(stockReservationService).confirm("reservation-1", 1001L);
 
         ArgumentCaptor<CustomerOrder> captor =
                 ArgumentCaptor.forClass(CustomerOrder.class);
@@ -614,7 +640,9 @@ class OrderServiceTest {
         BigDecimal price = new BigDecimal(unitPrice);
 
         CustomerOrderItem item = new CustomerOrderItem();
-        item.setProduct(product);
+        item.setProductId(product.getId());
+        item.setArtist(product.getArtist());
+        item.setProductName(product.getName());
         item.setAmount(amount);
         item.setUnitPrice(price);
         item.setLineTotal(

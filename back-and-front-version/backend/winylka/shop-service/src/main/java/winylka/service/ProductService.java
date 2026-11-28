@@ -135,7 +135,7 @@ public class ProductService {
 
     @Transactional
     public Product update(int id, ProductForm form) {
-        Product product = repo.findById(id)
+        Product product = repo.findByIdForUpdate(id)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "Товар с id " + id + " не найден"
@@ -143,6 +143,13 @@ public class ProductService {
                 );
 
         validate(form);
+
+        if (form.getStockQuantity() < product.getReservedQuantity()) {
+            throw new IllegalArgumentException(
+                    "Остаток не может быть меньше зарезервированного количества: "
+                            + product.getReservedQuantity()
+            );
+        }
 
         String oldImagePath = product.getImg();
         int oldStock = stockOf(product);
@@ -176,12 +183,18 @@ public class ProductService {
 
     @Transactional
     public void delete(int id) {
-        Product product = repo.findById(id)
+        Product product = repo.findByIdForUpdate(id)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "Товар с id " + id + " не найден"
                         )
                 );
+
+        if (product.getReservedQuantity() > 0) {
+            throw new IllegalArgumentException(
+                    "Нельзя удалить товар с активными резервами"
+            );
+        }
 
         String imagePath = product.getImg();
 
@@ -215,7 +228,7 @@ public class ProductService {
             );
         }
 
-        Product product = repo.findById(id)
+        Product product = repo.findByIdForUpdate(id)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "Товар с id " + id + " не найден"

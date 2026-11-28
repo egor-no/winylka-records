@@ -96,7 +96,7 @@ class ProductServiceTest {
         Product product = createExistingProduct();
         product.setStockQuantity(5);
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(product));
 
         when(repository.save(product))
@@ -106,7 +106,7 @@ class ProductServiceTest {
 
         assertEquals(12, result.getStockQuantity());
 
-        verify(repository).findById(1);
+        verify(repository).findByIdForUpdate(1);
         verify(repository).save(product);
     }
 
@@ -115,7 +115,7 @@ class ProductServiceTest {
         Product product = createExistingProduct();
         product.setStockQuantity(null);
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(product));
 
         when(repository.save(product))
@@ -140,7 +140,7 @@ class ProductServiceTest {
                 exception.getMessage()
         );
 
-        verify(repository, never()).findById(anyInt());
+        verify(repository, never()).findByIdForUpdate(anyInt());
         verify(repository, never()).save(any());
     }
 
@@ -161,7 +161,7 @@ class ProductServiceTest {
 
     @Test
     void shouldFailWhenAddingStockToMissingProduct() {
-        when(repository.findById(99))
+        when(repository.findByIdForUpdate(99))
                 .thenReturn(Optional.empty());
 
         IllegalArgumentException exception = assertThrows(
@@ -188,7 +188,7 @@ class ProductServiceTest {
         form.setStockQuantity(10);
         form.setImage(null);
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(existing));
 
         when(repository.save(existing))
@@ -229,7 +229,7 @@ class ProductServiceTest {
 
         form.setImage(newImage);
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(existing));
 
         when(fileStorageService.saveProductImage(newImage))
@@ -291,7 +291,7 @@ class ProductServiceTest {
         Product product = createExistingProduct();
         product.setImg("/files/products/brat.png");
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(product));
 
         productService.delete(1);
@@ -309,7 +309,7 @@ class ProductServiceTest {
         Product product = createExistingProduct();
         product.setImg(null);
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(product));
 
         productService.delete(1);
@@ -322,7 +322,7 @@ class ProductServiceTest {
 
     @Test
     void shouldFailWhenDeletingMissingProduct() {
-        when(repository.findById(99))
+        when(repository.findByIdForUpdate(99))
                 .thenReturn(Optional.empty());
 
         IllegalArgumentException exception = assertThrows(
@@ -346,7 +346,7 @@ class ProductServiceTest {
         product.setId(1);
         product.setStockQuantity(0);
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(product));
 
         when(repository.save(product))
@@ -378,7 +378,7 @@ class ProductServiceTest {
         product.setId(1);
         product.setStockQuantity(2);
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(product));
 
         when(repository.save(product))
@@ -412,7 +412,7 @@ class ProductServiceTest {
         ProductForm form = createValidForm();
         form.setStockQuantity(8);
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(existing));
 
         when(repository.save(existing))
@@ -446,7 +446,7 @@ class ProductServiceTest {
         ProductForm form = createValidForm();
         form.setStockQuantity(3);
 
-        when(repository.findById(1))
+        when(repository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(existing));
 
         when(repository.save(existing))
@@ -457,6 +457,47 @@ class ProductServiceTest {
         assertEquals(3, result.getStockQuantity());
 
         verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void shouldRejectStockBelowReservedQuantity() {
+        Product product = createExistingProduct();
+        product.setStockQuantity(5);
+        product.setReservedQuantity(3);
+
+        ProductForm form = createValidForm();
+        form.setStockQuantity(2);
+
+        when(repository.findByIdForUpdate(1))
+                .thenReturn(Optional.of(product));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> productService.update(1, form)
+        );
+
+        assertEquals(5, product.getStockQuantity());
+        assertEquals(3, product.getReservedQuantity());
+
+        verify(repository, never()).save(any());
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void shouldRejectDeletingProductWithActiveReservation() {
+        Product product = createExistingProduct();
+        product.setReservedQuantity(2);
+
+        when(repository.findByIdForUpdate(1))
+                .thenReturn(Optional.of(product));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> productService.delete(1)
+        );
+
+        verify(repository, never()).delete(any());
+        verifyNoInteractions(fileStorageService);
     }
 
     private ProductForm createValidForm() {

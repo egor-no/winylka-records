@@ -16,9 +16,14 @@ public class CustomerOrderItem {
     @JoinColumn(name = "order_id", nullable = false)
     private CustomerOrder order;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
+    @Column(name = "product_id", nullable = false)
+    private int productId;
+
+    @Column(name = "artist")
+    private String artist;
+
+    @Column(name = "product_name")
+    private String productName;
 
     @Column(nullable = false)
     private Integer amount;
@@ -45,13 +50,20 @@ public class CustomerOrderItem {
         this.order = order;
     }
 
-    public Product getProduct() {
-        return product;
+    public int getProductId() {
+        return productId;
     }
 
-    public void setProduct(Product product) {
-        this.product = product;
+    public void setProductId(int productId) {this.productId = productId;
     }
+
+    public String getArtist() {return artist;}
+
+    public void setArtist(String artist) {this.artist = artist;}
+
+    public String getProductName() {return productName;}
+
+    public void setProductName(String productName) {this.productName = productName;}
 
     public Integer getAmount() {
         return amount;

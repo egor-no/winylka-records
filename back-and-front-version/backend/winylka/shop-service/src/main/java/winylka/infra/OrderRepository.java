@@ -13,12 +13,11 @@ public interface OrderRepository extends JpaRepository<CustomerOrder, Long> {
     List<CustomerOrder> findAllByOrderByCreatedAtDesc();
 
     @Query("""
-            select distinct o
-            from CustomerOrder o
-            left join fetch o.items i
-            left join fetch i.product
-            where o.id = :id
-            """)
+        select distinct o
+        from CustomerOrder o
+        left join fetch o.items
+        where o.id = :id
+        """)
     Optional<CustomerOrder> findDetailedById(@Param("id") Long id);
 
     @Query("""

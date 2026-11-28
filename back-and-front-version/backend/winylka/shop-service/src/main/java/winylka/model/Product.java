@@ -30,6 +30,9 @@ public class Product {
     @Column(nullable = false)
     private Integer stockQuantity;
 
+    @Column(name = "reserved_quantity", nullable = false)
+    private Integer reservedQuantity = 0;
+
     public Product() {
     }
 
@@ -122,7 +125,16 @@ public class Product {
 
     public void setStockQuantity(Integer stockQuantity) {this.stockQuantity = stockQuantity;}
 
-    public boolean isInStock() {
-        return stockQuantity != null && stockQuantity > 0;
+    public boolean isInStock() {return getAvailableQuantity() > 0;}
+
+    public int getAvailableQuantity() {
+        int stock = stockQuantity == null ? 0 : stockQuantity;
+        int reserved = reservedQuantity == null ? 0 : reservedQuantity;
+
+        return stock - reserved;
     }
+
+    public Integer getReservedQuantity() {return reservedQuantity;}
+
+    public void setReservedQuantity(Integer reservedQuantity) {this.reservedQuantity = reservedQuantity;}
 }

@@ -165,11 +165,7 @@ public class CartService {
     }
 
     private int stockOf(Product product) {
-        Integer stockQuantity = product.getStockQuantity();
-
-        return stockQuantity == null
-                ? 0
-                : Math.max(stockQuantity, 0);
+        return Math.max(product.getAvailableQuantity(), 0);
     }
 
     private void normalizeCart(Map<Integer, Integer> map) {
