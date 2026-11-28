@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import winylka.dto.CartLineRequest;
 import winylka.dto.CartResponse;
 import winylka.model.Product;
+import winylka.client.CatalogClient;
 
 import java.math.BigDecimal;
 import java.util.Iterator;
@@ -17,9 +18,9 @@ public class CartService {
 
     private static final String CART_KEY = "CART_MAP";
 
-    private final ProductService products;
+    private final CatalogClient products;
 
-    public CartService(ProductService products) {
+    public CartService(CatalogClient products) {
         this.products = products;
     }
 
@@ -31,11 +32,7 @@ public class CartService {
         return buildResponse(map);
     }
 
-    public CartResponse add(
-            HttpSession session,
-            int productId,
-            int amount
-    ) {
+    public CartResponse add(HttpSession session, int productId, int amount) {
         if (amount <= 0) {
             throw new IllegalArgumentException("Amount must be greater than 0");
         }
@@ -54,11 +51,7 @@ public class CartService {
         return buildResponse(map);
     }
 
-    public CartResponse setAmount(
-            HttpSession session,
-            int productId,
-            int amount
-    ) {
+    public CartResponse setAmount(HttpSession session, int productId, int amount) {
         Product product = requireProduct(productId);
 
         Map<Integer, Integer> map = getOrCreate(session);
@@ -73,14 +66,7 @@ public class CartService {
         return buildResponse(map);
     }
 
-    public CartResponse replace(
-            HttpSession session,
-            List<CartLineRequest> lines
-    ) {
-        /*
-         * Сначала собираем и проверяем новую корзину отдельно.
-         * Старую корзину не трогаем, пока вся проверка не прошла.
-         */
+    public CartResponse replace(HttpSession session, List<CartLineRequest> lines) {
         Map<Integer, Integer> replacement = new LinkedHashMap<>();
 
         if (lines != null) {
@@ -112,10 +98,7 @@ public class CartService {
         return buildResponse(map);
     }
 
-    public CartResponse remove(
-            HttpSession session,
-            int productId
-    ) {
+    public CartResponse remove(HttpSession session, int productId) {
         Map<Integer, Integer> map = getOrCreate(session);
         map.remove(productId);
 
@@ -131,9 +114,7 @@ public class CartService {
         Product product = products.findById(productId);
 
         if (product == null) {
-            throw new IllegalArgumentException(
-                    "Unknown productId=" + productId
-            );
+            throw new IllegalArgumentException("Unknown productId=" + productId);
         }
 
         return product;
@@ -169,13 +150,17 @@ public class CartService {
     }
 
     private void normalizeCart(Map<Integer, Integer> map) {
-        Iterator<Map.Entry<Integer, Integer>> iterator =
-                map.entrySet().iterator();
+        if (map.isEmpty()) {
+            return;
+        }
+
+        Map<Integer, Product> productsById = products.mapByIds(map.keySet());
+        Iterator<Map.Entry<Integer, Integer>> iterator = map.entrySet().iterator();
 
         while (iterator.hasNext()) {
             Map.Entry<Integer, Integer> entry = iterator.next();
 
-            Product product = products.findById(entry.getKey());
+            Product product = productsById.get(entry.getKey());
 
             if (product == null) {
                 iterator.remove();
@@ -219,15 +204,17 @@ public class CartService {
         return map;
     }
 
-    private CartResponse buildResponse(
-            Map<Integer, Integer> map
-    ) {
+    private CartResponse buildResponse(Map<Integer, Integer> map) {
         CartResponse response = new CartResponse();
+
+        Map<Integer, Product> productsById = map.isEmpty()
+                ? Map.of()
+                : products.mapByIds(map.keySet());
 
         BigDecimal total = BigDecimal.ZERO;
 
         for (Map.Entry<Integer, Integer> entry : map.entrySet()) {
-            Product product = products.findById(entry.getKey());
+            Product product = productsById.get(entry.getKey());
 
             if (product == null) {
                 continue;

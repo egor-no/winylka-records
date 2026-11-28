@@ -13,5 +13,6 @@
     <modules>
         <module>shop-service</module>
         <module>notification-service</module>
+        <module>catalog-service</module>
     </modules>
 </project>
