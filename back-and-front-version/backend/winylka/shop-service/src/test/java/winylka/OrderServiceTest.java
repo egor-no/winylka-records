@@ -9,38 +9,41 @@ import winylka.event.OrderShippedEvent;
 import winylka.infra.OrderRepository;
 import winylka.model.*;
 import winylka.service.OrderService;
-import winylka.service.ProductService;
-import winylka.service.StockReservationService;
+import winylka.client.CatalogClient;
+import winylka.service.OrderTransactionService;
+import org.mockito.InOrder;
+import org.springframework.web.client.ResourceAccessException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class OrderServiceTest {
 
-    private ProductService productService;
+    private CatalogClient catalogClient;
     private OrderRepository orderRepository;
     private ApplicationEventPublisher eventPublisher;
     private OrderService orderService;
-    private StockReservationService stockReservationService;
+    private OrderTransactionService orderTransactionService;
 
     @BeforeEach
     void setUp() {
-        productService = mock(ProductService.class);
+        catalogClient = mock(CatalogClient.class);
         orderRepository = mock(OrderRepository.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
-        stockReservationService = mock(StockReservationService.class);
+        orderTransactionService = mock(OrderTransactionService.class);
 
         orderService = new OrderService(
-                productService,
+                catalogClient,
                 orderRepository,
                 eventPublisher,
-                stockReservationService
+                orderTransactionService
         );
     }
 
@@ -53,30 +56,36 @@ class OrderServiceTest {
         product.setPrice(new BigDecimal("25.00"));
         product.setStockQuantity(5);
 
-        when(productService.findById(1)).thenReturn(product);
-
-        when(orderRepository.save(any(CustomerOrder.class)))
-                .thenAnswer(invocation -> {
-                    CustomerOrder order = invocation.getArgument(0);
-                    order.setId(1001L);
-                    return order;
-                });
+        when(catalogClient.mapByIds(Set.of(1))).thenReturn(Map.of(1, product));
+        when(orderTransactionService.savePending(
+                any(CustomerOrder.class),
+                eq("reservation-1")
+        )).thenAnswer(invocation -> {
+            CustomerOrder order = invocation.getArgument(0);
+            order.setId(1001L);
+            order.setStatus(OrderStatus.PENDING);
+            order.setReservationKey(invocation.getArgument(1));
+            return order;
+        });
 
         OrderRequest request = createRequest(1, 2);
 
-        when(stockReservationService.reserve(Map.of(1, 2))).thenReturn("reservation-1");
+        when(catalogClient.reserve(Map.of(1, 2))).thenReturn("reservation-1");
+
         OrderResponse response = orderService.create(request);
 
         assertEquals(1001L, response.getOrderId());
         assertEquals(new BigDecimal("50.00"), response.getItemsTotal());
 
-        verify(stockReservationService).reserve(Map.of(1, 2));
-        verify(stockReservationService).confirm(
-                "reservation-1", 1001L
-        );
+        InOrder inOrder = inOrder(catalogClient, orderTransactionService);
+        inOrder.verify(catalogClient).mapByIds(Set.of(1));
+        inOrder.verify(catalogClient).reserve(Map.of(1, 2));
+        inOrder.verify(orderTransactionService).savePending(any(CustomerOrder.class), eq("reservation-1"));
+        inOrder.verify(catalogClient).confirm("reservation-1", 1001L);
 
+        inOrder.verify(orderTransactionService).markConfirmed(1001L);
         ArgumentCaptor<CustomerOrder> captor = ArgumentCaptor.forClass(CustomerOrder.class);
-        verify(orderRepository).save(captor.capture());
+        verify(orderTransactionService).savePending(captor.capture(), eq("reservation-1"));
 
         CustomerOrder savedOrder = captor.getValue();
 
@@ -97,54 +106,48 @@ class OrderServiceTest {
     @Test
     void shouldRejectOrderWhenStockIsNotEnough() {
         Product product = createProduct(
-                1,
-                "Madonna",
+                1, "Madonna",
                 "Confessions on a Dance Floor",
-                "25.00",
-                1
+                "25.00", 1
         );
 
-        OrderRequest request = createRequest(1, 2);
+        when(catalogClient.mapByIds(Set.of(1)))
+                .thenReturn(Map.of(1, product));
 
-        when(stockReservationService.reserve(Map.of(1, 2)))
+        when(catalogClient.reserve(Map.of(1, 2)))
                 .thenThrow(new IllegalArgumentException(
-                        "Only 1 copies of \"Madonna — Confessions on a Dance Floor\" are available"
+                        "Not enough stock"
                 ));
 
-        IllegalArgumentException exception = assertThrows(
+        assertThrows(
                 IllegalArgumentException.class,
-                () -> orderService.create(request)
+                () -> orderService.create(createRequest(1, 2))
         );
 
-        assertEquals(
-                "Only 1 copies of \"Madonna — Confessions on a Dance Floor\" are available",
-                exception.getMessage()
-        );
+        verifyNoInteractions(orderTransactionService);
 
-        assertEquals(1, product.getStockQuantity());
-
-        verify(orderRepository, never()).save(any());
-        verifyNoInteractions(productService);
-        verify(stockReservationService, never()).confirm(anyString(), anyLong());
+        verify(catalogClient, never())
+                .confirm(anyString(), anyLong());
     }
 
     @Test
     void shouldRejectOrderWithUnknownProduct() {
-        when(stockReservationService.reserve(Map.of(999, 1)))
-                .thenThrow(new IllegalArgumentException(
-                        "Unknown productId=999"
-                ));
-
-        OrderRequest request = createRequest(999, 1);
+        when(catalogClient.mapByIds(Set.of(999)))
+                .thenReturn(Map.of());
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> orderService.create(request)
+                () -> orderService.create(createRequest(999, 1))
         );
 
-        assertEquals("Unknown productId=999", exception.getMessage());
+        assertEquals(
+                "Unknown productId=999",
+                exception.getMessage()
+        );
 
-        verify(orderRepository, never()).save(any());
+        verifyNoInteractions(orderTransactionService);
+
+        verify(catalogClient, never()).reserve(anyMap());
     }
 
     private OrderRequest createRequest(int productId, int amount) {
@@ -167,7 +170,7 @@ class OrderServiceTest {
     }
 
     @Test
-    void shouldCreateOrderWithNewStatus() {
+    void shouldSavePendingOrderAndRequestConfirmation() {
         Product product = createProduct(
                 1,
                 "Madonna",
@@ -176,30 +179,32 @@ class OrderServiceTest {
                 5
         );
 
-        when(productService.findById(1)).thenReturn(product);
-
-        when(stockReservationService.reserve(Map.of(1, 2)))
-                .thenReturn("reservation-1");
-
-        when(orderRepository.save(any(CustomerOrder.class)))
-                .thenAnswer(invocation -> {
-                    CustomerOrder order = invocation.getArgument(0);
-                    order.setId(1001L);
-                    return order;
-                });
+        when(catalogClient.mapByIds(Set.of(1))).thenReturn(Map.of(1, product));
+        when(catalogClient.reserve(Map.of(1, 2))).thenReturn("reservation-1");
+        when(orderTransactionService.savePending(
+                any(CustomerOrder.class),
+                eq("reservation-1")
+        )).thenAnswer(invocation -> {
+            CustomerOrder order = invocation.getArgument(0);
+            order.setId(1001L);
+            order.setStatus(OrderStatus.PENDING);
+            order.setReservationKey(invocation.getArgument(1));
+            return order;
+        });
 
         OrderResponse response = orderService.create(createRequest(1, 2));
 
         assertEquals(1001L, response.getOrderId());
 
-        ArgumentCaptor<CustomerOrder> captor =
-                ArgumentCaptor.forClass(CustomerOrder.class);
+        ArgumentCaptor<CustomerOrder> captor = ArgumentCaptor.forClass(CustomerOrder.class);
 
-        verify(orderRepository).save(captor.capture());
+        verify(orderTransactionService).savePending(captor.capture(), eq("reservation-1"));
 
         CustomerOrder savedOrder = captor.getValue();
 
-        assertEquals(OrderStatus.NEW, savedOrder.getStatus());
+        assertEquals(OrderStatus.PENDING, savedOrder.getStatus());
+        assertEquals("reservation-1", savedOrder.getReservationKey());
+        verify(orderTransactionService).markConfirmed(1001L);
         assertNotNull(savedOrder.getCreatedAt());
         assertNull(savedOrder.getShippedAt());
         assertNull(savedOrder.getTrackingNumber());
@@ -546,14 +551,17 @@ class OrderServiceTest {
                 10
         );
 
-        when(productService.findById(1)).thenReturn(product);
-
-        when(orderRepository.save(any(CustomerOrder.class)))
-                .thenAnswer(invocation -> {
-                    CustomerOrder order = invocation.getArgument(0);
-                    order.setId(1001L);
-                    return order;
-                });
+        when(catalogClient.mapByIds(Set.of(1))).thenReturn(Map.of(1, product));
+        when(orderTransactionService.savePending(
+                any(CustomerOrder.class),
+                eq("reservation-1")
+        )).thenAnswer(invocation -> {
+            CustomerOrder order = invocation.getArgument(0);
+            order.setId(1001L);
+            order.setStatus(OrderStatus.PENDING);
+            order.setReservationKey(invocation.getArgument(1));
+            return order;
+        });
 
         OrderRequest.Customer customer = new OrderRequest.Customer();
         customer.fullName = "Egor Test";
@@ -573,20 +581,20 @@ class OrderServiceTest {
                 )
         );
 
-        when(stockReservationService.reserve(Map.of(1, 5))).thenReturn("reservation-1");
+        when(catalogClient.reserve(Map.of(1, 5))).thenReturn("reservation-1");
 
         OrderResponse response = orderService.create(request);
 
         assertEquals(new BigDecimal("125.00"), response.getItemsTotal());
 
-        verify(stockReservationService).reserve(Map.of(1, 5));
+        verify(catalogClient).reserve(Map.of(1, 5));
 
-        verify(stockReservationService).confirm("reservation-1", 1001L);
+        verify(catalogClient).confirm("reservation-1", 1001L);
 
         ArgumentCaptor<CustomerOrder> captor =
                 ArgumentCaptor.forClass(CustomerOrder.class);
 
-        verify(orderRepository).save(captor.capture());
+        verify(orderTransactionService).savePending(captor.capture(), eq("reservation-1"));
 
         CustomerOrder savedOrder = captor.getValue();
 
@@ -597,7 +605,73 @@ class OrderServiceTest {
                 savedOrder.getItems().get(0).getLineTotal()
         );
 
-        verify(productService, times(1)).findById(1);
+        verify(catalogClient, times(1)).mapByIds(Set.of(1));
+        verify(orderTransactionService).markConfirmed(1001L);
+    }
+
+    @Test
+    void shouldCancelReservationWhenOrderSavingFails() {
+        Product product = createProduct(
+                1, "Madonna", "Confessions on a Dance Floor",
+                "25.00", 5
+        );
+
+        when(catalogClient.mapByIds(Set.of(1))).thenReturn(Map.of(1, product));
+        when(catalogClient.reserve(Map.of(1, 2))).thenReturn("reservation-1");
+        when(orderTransactionService.savePending(
+                any(CustomerOrder.class),
+                eq("reservation-1")
+        )).thenThrow(new IllegalStateException("Database error"));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> orderService.create(createRequest(1, 2))
+        );
+
+        verify(catalogClient).cancel("reservation-1");
+        verify(catalogClient, never()).confirm(anyString(), anyLong());
+        verify(orderTransactionService, never()).markConfirmed(anyLong());
+    }
+
+    @Test
+    void shouldKeepOrderPendingWhenConfirmationFails() {
+        Product product = createProduct(
+                1, "Madonna", "Confessions on a Dance Floor",
+                "25.00", 5
+        );
+
+        when(catalogClient.mapByIds(Set.of(1))).thenReturn(Map.of(1, product));
+        when(catalogClient.reserve(Map.of(1, 2))).thenReturn("reservation-1");
+
+        when(orderTransactionService.savePending(
+                any(CustomerOrder.class),
+                eq("reservation-1")
+        )).thenAnswer(invocation -> {
+            CustomerOrder order = invocation.getArgument(0);
+            order.setId(1001L);
+            order.setStatus(OrderStatus.PENDING);
+            order.setReservationKey("reservation-1");
+            return order;
+        });
+
+        doThrow(new ResourceAccessException("Connection timeout"))
+                .when(catalogClient)
+                .confirm("reservation-1", 1001L);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> orderService.create(createRequest(1, 2))
+        );
+
+        ArgumentCaptor<CustomerOrder> captor = ArgumentCaptor.forClass(CustomerOrder.class);
+        verify(orderTransactionService).savePending(captor.capture(), eq("reservation-1"));
+        assertEquals(
+                OrderStatus.PENDING,
+                captor.getValue().getStatus()
+        );
+
+        verify(catalogClient, never()).cancel(anyString());
+        verify(orderTransactionService, never()).markConfirmed(anyLong());
     }
 
     private Product createProduct(

@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import winylka.model.CustomerOrder;
+import winylka.model.OrderStatus;
 
 import java.util.List;
 import java.util.Optional;
@@ -27,4 +28,6 @@ public interface OrderRepository extends JpaRepository<CustomerOrder, Long> {
         order by o.createdAt desc
         """)
     List<CustomerOrder> findAllForAdmin();
+
+    List<CustomerOrder> findAllByStatus(OrderStatus status);
 }

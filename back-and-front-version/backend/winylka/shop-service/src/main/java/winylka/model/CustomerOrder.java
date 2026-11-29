@@ -52,6 +52,9 @@ public class CustomerOrder {
     @Column(name = "tracking_number")
     private String trackingNumber;
 
+    @Column(name = "reservation_key", unique = true)
+    private String reservationKey;
+
     @OneToMany(
             mappedBy = "order",
             cascade = CascadeType.ALL,
@@ -175,4 +178,8 @@ public class CustomerOrder {
     public void setTrackingNumber(String trackingNumber) {
         this.trackingNumber = trackingNumber;
     }
+
+    public String getReservationKey() {return reservationKey;}
+
+    public void setReservationKey(String reservationKey) {this.reservationKey = reservationKey;}
 }

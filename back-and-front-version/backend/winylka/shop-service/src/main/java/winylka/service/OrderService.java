@@ -7,6 +7,9 @@ import winylka.event.OrderShippedEvent;
 import winylka.infra.OrderRepository;
 import winylka.model.*;
 import org.springframework.stereotype.Service;
+import winylka.client.CatalogClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -17,21 +20,23 @@ import java.util.Map;
 @Service
 public class OrderService {
 
-    private final ProductService products;
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
+
+    private final CatalogClient catalogClient;
     private final OrderRepository orderRepository;
     private final ApplicationEventPublisher eventPublisher;
-    private final StockReservationService stockReservationService;
+    private final OrderTransactionService orderTransactionService;
 
     public OrderService(
-            ProductService products,
+            CatalogClient catalogClient,
             OrderRepository orderRepository,
             ApplicationEventPublisher eventPublisher,
-            StockReservationService stockReservationService
+            OrderTransactionService orderTransactionService
     ) {
-        this.products = products;
+        this.catalogClient = catalogClient;
         this.orderRepository = orderRepository;
         this.eventPublisher = eventPublisher;
-        this.stockReservationService = stockReservationService;
+        this.orderTransactionService = orderTransactionService;
     }
 
     @Transactional(readOnly = true)
@@ -82,6 +87,12 @@ public class OrderService {
             );
         }
 
+        if (order.getStatus() != OrderStatus.NEW) {
+            throw new IllegalStateException(
+                    "Only confirmed orders can be shipped"
+            );
+        }
+
         order.setStatus(OrderStatus.SHIPPED);
         order.setShippedAt(Instant.now());
         order.setTrackingNumber(
@@ -109,7 +120,6 @@ public class OrderService {
         return trackingNumber.trim();
     }
 
-    @Transactional
     public OrderResponse create(OrderRequest req) {
         validate(req);
 
@@ -124,7 +134,7 @@ public class OrderService {
 
         order.setComment(req.getComment());
         order.setCreatedAt(Instant.now());
-        order.setStatus(OrderStatus.NEW);
+        order.setStatus(OrderStatus.PENDING);
 
         BigDecimal total = BigDecimal.ZERO;
 
@@ -144,13 +154,12 @@ public class OrderService {
             );
         }
 
-        String reservationKey = stockReservationService.reserve(requestedAmounts);
-
+        Map<Integer, Product> productsById = catalogClient.mapByIds(requestedAmounts.keySet());
         for (Map.Entry<Integer, Integer> entry : requestedAmounts.entrySet()) {
             int productId = entry.getKey();
             int requestedAmount = entry.getValue();
 
-            Product product = products.findById(productId);
+            Product product = productsById.get(productId);
 
             if (product == null) {
                 throw new IllegalArgumentException(
@@ -174,9 +183,41 @@ public class OrderService {
 
         order.setItemsTotal(total);
 
-        CustomerOrder savedOrder = orderRepository.save(order);
+        String reservationKey = catalogClient.reserve(requestedAmounts);
 
-        stockReservationService.confirm(reservationKey, savedOrder.getId());
+        CustomerOrder savedOrder;
+
+        try {
+            savedOrder = orderTransactionService.savePending(order, reservationKey);
+        } catch (RuntimeException e) {
+
+            try {
+                catalogClient.cancel(reservationKey);
+            } catch (RuntimeException cancelException) {
+                log.error(
+                        "Failed to cancel reservation: {}",
+                        reservationKey,
+                        cancelException
+                );
+
+                e.addSuppressed(cancelException);
+            }
+
+            throw e;
+        }
+
+        try {
+            catalogClient.confirm(reservationKey, savedOrder.getId());
+            orderTransactionService.markConfirmed(savedOrder.getId());
+        } catch (RuntimeException e) {
+            log.error(
+                    "Order confirmation failed. orderId={}, reservationKey={}",
+                    savedOrder.getId(),
+                    reservationKey,
+                    e
+            );
+            throw new IllegalStateException("Order is awaiting confirmation. Order ID: " + savedOrder.getId(), e);
+        }
 
         return new OrderResponse(
                 savedOrder.getId(),

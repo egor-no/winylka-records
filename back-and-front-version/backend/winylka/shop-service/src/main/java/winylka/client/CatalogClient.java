@@ -41,4 +41,39 @@ public class CatalogClient {
                 .body(new ParameterizedTypeReference<
                         Map<Integer, Product>>() {});
     }
+
+    public String reserve(Map<Integer, Integer> requestedAmounts) {
+        ReservationResponse response = restClient.post()
+                .uri("/api/internal/reservations")
+                .body(requestedAmounts)
+                .retrieve()
+                .body(ReservationResponse.class);
+
+        if (response == null || response.reservationKey() == null) {
+            throw new IllegalStateException("Empty reservation response");
+        }
+
+        return response.reservationKey();
+    }
+
+    public void confirm(String reservationKey, long orderId) {
+        restClient.post()
+                .uri("/api/internal/reservations/{key}/confirm",
+                        reservationKey)
+                .body(new ConfirmRequest(orderId))
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    public void cancel(String reservationKey) {
+        restClient.post()
+                .uri("/api/internal/reservations/{key}/cancel",
+                        reservationKey)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    public record ReservationResponse(String reservationKey) {}
+
+    public record ConfirmRequest(long orderId) {}
 }
