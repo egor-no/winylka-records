@@ -29,12 +29,13 @@ public class OrderTransactionService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markConfirmed(long orderId) {
-        CustomerOrder order = orderRepository.findById(orderId)
+        CustomerOrder order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Order not found: " + orderId
                 ));
 
-        if (order.getStatus() == OrderStatus.NEW) {
+        if (order.getStatus() == OrderStatus.NEW
+                || order.getStatus() == OrderStatus.SHIPPED) {
             return;
         }
 
@@ -45,5 +46,24 @@ public class OrderTransactionService {
         }
 
         order.setStatus(OrderStatus.NEW);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markCancelled(long orderId) {
+
+        CustomerOrder order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Order not found: " + orderId
+                ));
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            return;
+        }
+
+        if (order.getStatus() != OrderStatus.PENDING) {
+            throw new IllegalStateException("Order is not pending");
+        }
+
+        order.setStatus(OrderStatus.CANCELLED);
     }
 }

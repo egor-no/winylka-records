@@ -40,6 +40,11 @@ public class InternalStockReservationController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/{key}")
+    public StockReservationService.ReservationState getState(@PathVariable String key) {
+        return reservationService.getState(key);
+    }
+
     public record ReservationResponse(String reservationKey) {}
 
     public record ConfirmRequest(long orderId) {}

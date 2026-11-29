@@ -10,10 +10,7 @@ import winylka.catalog.model.StockReservationStatus;
 
 import java.time.Instant;
 import java.time.Duration;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.UUID;
+import java.util.*;
 
 @Service
 public class StockReservationService {
@@ -28,7 +25,6 @@ public class StockReservationService {
 
     @Transactional
     public String reserve(Map<Integer, Integer> requestedAmounts) {
-
         if (requestedAmounts == null || requestedAmounts.isEmpty()) {
             throw new IllegalArgumentException("Reservation is empty");
         }
@@ -38,8 +34,7 @@ public class StockReservationService {
         Instant now = Instant.now();
         Instant expiresAt = now.plus(Duration.ofMinutes(15));
 
-        for (Map.Entry<Integer, Integer> entry :
-                new TreeMap<>(requestedAmounts).entrySet()) {
+        for (Map.Entry<Integer, Integer> entry : new TreeMap<>(requestedAmounts).entrySet()) {
 
             int productId = entry.getKey();
             int quantity = entry.getValue();
@@ -66,9 +61,7 @@ public class StockReservationService {
                 );
             }
 
-            product.setReservedQuantity(
-                    product.getReservedQuantity() + quantity
-            );
+            product.setReservedQuantity(product.getReservedQuantity() + quantity);
 
             StockReservation reservation = new StockReservation();
 
@@ -87,7 +80,6 @@ public class StockReservationService {
 
     @Transactional
     public void confirm(String reservationKey, long orderId) {
-
         List<StockReservation> reservations =
                 reservationRepository.findAllByKeyForUpdate(reservationKey);
 
@@ -98,7 +90,6 @@ public class StockReservationService {
         Instant now = Instant.now();
 
         for (StockReservation reservation : reservations) {
-
             if (reservation.getStatus() == StockReservationStatus.CONFIRMED
                     && Long.valueOf(orderId).equals(reservation.getOrderId())) {
                 continue;
@@ -117,19 +108,12 @@ public class StockReservationService {
                     .orElseThrow();
 
             int quantity = reservation.getQuantity();
-
-            if (product.getReservedQuantity() < quantity
-                    || product.getStockQuantity() < quantity) {
+            if (product.getReservedQuantity() < quantity || product.getStockQuantity() < quantity) {
                 throw new IllegalStateException("Invalid stock balance");
             }
 
-            product.setStockQuantity(
-                    product.getStockQuantity() - quantity
-            );
-
-            product.setReservedQuantity(
-                    product.getReservedQuantity() - quantity
-            );
+            product.setStockQuantity(product.getStockQuantity() - quantity);
+            product.setReservedQuantity(product.getReservedQuantity() - quantity);
 
             reservation.setOrderId(orderId);
             reservation.setStatus(StockReservationStatus.CONFIRMED);
@@ -138,19 +122,43 @@ public class StockReservationService {
     }
 
     @Transactional
+    public void expire(String reservationKey) {
+        List<StockReservation> reservations = reservationRepository.findAllByKeyForUpdate(reservationKey);
+        Instant now = Instant.now();
+        for (StockReservation reservation : reservations) {
+
+            if (reservation.getStatus() != StockReservationStatus.RESERVED) {
+                continue;
+            }
+
+            if (reservation.getExpiresAt().isAfter(now)) {
+                continue;
+            }
+
+            Product product = productRepository
+                    .findByIdForUpdate(reservation.getProduct().getId())
+                    .orElseThrow();
+
+            int quantity = reservation.getQuantity();
+            if (product.getReservedQuantity() < quantity) {
+                throw new IllegalStateException("Invalid reserved balance");
+            }
+
+            product.setReservedQuantity(product.getReservedQuantity() - quantity);
+            reservation.setStatus(StockReservationStatus.EXPIRED);
+            reservation.setCompletedAt(now);
+        }
+    }
+
+    @Transactional
     public void cancel(String reservationKey) {
-
-        List<StockReservation> reservations =
-                reservationRepository.findAllByKeyForUpdate(reservationKey);
-
+        List<StockReservation> reservations = reservationRepository.findAllByKeyForUpdate(reservationKey);
         if (reservations.isEmpty()) {
             throw new IllegalArgumentException("Reservation not found");
         }
 
         Instant now = Instant.now();
-
         for (StockReservation reservation : reservations) {
-
             if (reservation.getStatus() == StockReservationStatus.CANCELLED) {
                 continue;
             }
@@ -177,4 +185,39 @@ public class StockReservationService {
             reservation.setCompletedAt(now);
         }
     }
+
+    @Transactional(readOnly = true)
+    public ReservationState getState(String reservationKey) {
+
+        List<StockReservation> reservations =
+                reservationRepository.findAllByReservationKey(reservationKey);
+
+        if (reservations.isEmpty()) {
+            throw new IllegalArgumentException("Reservation not found");
+        }
+
+        StockReservation first = reservations.get(0);
+
+        for (StockReservation reservation : reservations) {
+            if (reservation.getStatus() != first.getStatus()
+                    || !Objects.equals(
+                    reservation.getOrderId(),
+                    first.getOrderId()
+            )) {
+                throw new IllegalStateException(
+                        "Inconsistent reservation state"
+                );
+            }
+        }
+
+        return new ReservationState(
+                first.getStatus(),
+                first.getOrderId()
+        );
+    }
+
+    public record ReservationState(
+            StockReservationStatus status,
+            Long orderId
+    ) {}
 }

@@ -73,7 +73,16 @@ public class CatalogClient {
                 .toBodilessEntity();
     }
 
+    public ReservationState getReservationState(String reservationKey) {
+        return restClient.get()
+                .uri("/api/internal/reservations/{key}", reservationKey)
+                .retrieve()
+                .body(ReservationState.class);
+    }
+
     public record ReservationResponse(String reservationKey) {}
+
+    public record ReservationState(String status, Long orderId) {}
 
     public record ConfirmRequest(long orderId) {}
 }
