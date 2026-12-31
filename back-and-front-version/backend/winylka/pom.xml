@@ -11,7 +11,7 @@
     <packaging>pom</packaging>
 
     <modules>
-        <module>shop-service</module>
+        <module>order-service</module>
         <module>notification-service</module>
         <module>catalog-service</module>
     </modules>
