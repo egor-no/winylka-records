@@ -5,7 +5,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
-import winylka.model.Product;
+import winylka.dto.ProductDTO;
 
 import java.util.Collection;
 import java.util.Map;
@@ -22,24 +22,24 @@ public class CatalogClient {
         this.restClient = builder.baseUrl(url).build();
     }
 
-    public Product findById(int id) {
+    public ProductDTO findById(int id) {
         try {
             return restClient.get()
                     .uri("/api/products/{id}", id)
                     .retrieve()
-                    .body(Product.class);
+                    .body(ProductDTO.class);
         } catch (HttpClientErrorException.NotFound e) {
             return null;
         }
     }
 
-    public Map<Integer, Product> mapByIds(Collection<Integer> ids) {
+    public Map<Integer, ProductDTO> mapByIds(Collection<Integer> ids) {
         return restClient.post()
                 .uri("/api/internal/products/batch")
                 .body(ids)
                 .retrieve()
                 .body(new ParameterizedTypeReference<
-                        Map<Integer, Product>>() {});
+                        Map<Integer, ProductDTO>>() {});
     }
 
     public String reserve(Map<Integer, Integer> requestedAmounts) {

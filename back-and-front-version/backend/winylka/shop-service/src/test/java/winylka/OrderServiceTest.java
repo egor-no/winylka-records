@@ -49,7 +49,7 @@ class OrderServiceTest {
 
     @Test
     void shouldCreateOrderAndConfirmReservation() {
-        Product product = new Product();
+        ProductDTO product = new ProductDTO();
         product.setId(1);
         product.setArtist("Madonna");
         product.setName("Confessions on a Dance Floor");
@@ -105,7 +105,7 @@ class OrderServiceTest {
 
     @Test
     void shouldRejectOrderWhenStockIsNotEnough() {
-        Product product = createProduct(
+        ProductDTO product = createProduct(
                 1, "Madonna",
                 "Confessions on a Dance Floor",
                 "25.00", 1
@@ -171,7 +171,7 @@ class OrderServiceTest {
 
     @Test
     void shouldSavePendingOrderAndRequestConfirmation() {
-        Product product = createProduct(
+        ProductDTO product = createProduct(
                 1,
                 "Madonna",
                 "Confessions on a Dance Floor",
@@ -293,7 +293,7 @@ class OrderServiceTest {
 
     @Test
     void shouldReturnOrderDetailsForAdmin() {
-        Product product = createProduct(
+        ProductDTO product = createProduct(
                 1,
                 "Madonna",
                 "Confessions on a Dance Floor",
@@ -384,7 +384,7 @@ class OrderServiceTest {
 
         order.setItemsTotal(new BigDecimal("25.00"));
 
-        Product product = createProduct(
+        ProductDTO product = createProduct(
                 1,
                 "Madonna",
                 "Confessions on a Dance Floor",
@@ -437,7 +437,7 @@ class OrderServiceTest {
 
         order.setItemsTotal(new BigDecimal("25.00"));
 
-        Product product = createProduct(
+        ProductDTO product = createProduct(
                 1,
                 "Madonna",
                 "Confessions on a Dance Floor",
@@ -543,7 +543,7 @@ class OrderServiceTest {
 
     @Test
     void shouldMergeDuplicateProductItems() {
-        Product product = createProduct(
+        ProductDTO product = createProduct(
                 1,
                 "Madonna",
                 "Confessions on a Dance Floor",
@@ -611,7 +611,7 @@ class OrderServiceTest {
 
     @Test
     void shouldCancelReservationWhenOrderSavingFails() {
-        Product product = createProduct(
+        ProductDTO product = createProduct(
                 1, "Madonna", "Confessions on a Dance Floor",
                 "25.00", 5
         );
@@ -635,7 +635,7 @@ class OrderServiceTest {
 
     @Test
     void shouldKeepOrderPendingWhenConfirmationFails() {
-        Product product = createProduct(
+        ProductDTO product = createProduct(
                 1, "Madonna", "Confessions on a Dance Floor",
                 "25.00", 5
         );
@@ -674,14 +674,14 @@ class OrderServiceTest {
         verify(orderTransactionService, never()).markConfirmed(anyLong());
     }
 
-    private Product createProduct(
+    private ProductDTO createProduct(
             int id,
             String artist,
             String name,
             String price,
             int stockQuantity
     ) {
-        Product product = new Product();
+        ProductDTO product = new ProductDTO();
         product.setId(id);
         product.setArtist(artist);
         product.setName(name);
@@ -707,7 +707,7 @@ class OrderServiceTest {
     }
 
     private CustomerOrderItem createOrderItem(
-            Product product,
+            ProductDTO product,
             int amount,
             String unitPrice
     ) {

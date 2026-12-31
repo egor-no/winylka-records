@@ -4,7 +4,7 @@ import jakarta.servlet.http.HttpSession;
 import org.springframework.stereotype.Service;
 import winylka.dto.CartLineRequest;
 import winylka.dto.CartResponse;
-import winylka.model.Product;
+import winylka.dto.ProductDTO;
 import winylka.client.CatalogClient;
 
 import java.math.BigDecimal;
@@ -37,7 +37,7 @@ public class CartService {
             throw new IllegalArgumentException("Amount must be greater than 0");
         }
 
-        Product product = requireProduct(productId);
+        ProductDTO product = requireProduct(productId);
 
         Map<Integer, Integer> map = getOrCreate(session);
 
@@ -52,7 +52,7 @@ public class CartService {
     }
 
     public CartResponse setAmount(HttpSession session, int productId, int amount) {
-        Product product = requireProduct(productId);
+        ProductDTO  product = requireProduct(productId);
 
         Map<Integer, Integer> map = getOrCreate(session);
 
@@ -75,7 +75,7 @@ public class CartService {
                     continue;
                 }
 
-                Product product = requireProduct(line.getProductId());
+                ProductDTO product = requireProduct(line.getProductId());
 
                 int combinedAmount = replacement.getOrDefault(
                         line.getProductId(),
@@ -110,8 +110,8 @@ public class CartService {
         map.clear();
     }
 
-    private Product requireProduct(int productId) {
-        Product product = products.findById(productId);
+    private ProductDTO requireProduct(int productId) {
+        ProductDTO product = products.findById(productId);
 
         if (product == null) {
             throw new IllegalArgumentException("Unknown productId=" + productId);
@@ -121,7 +121,7 @@ public class CartService {
     }
 
     private void validateStock(
-            Product product,
+            ProductDTO product,
             int requestedAmount
     ) {
         int availableStock = stockOf(product);
@@ -145,7 +145,7 @@ public class CartService {
         }
     }
 
-    private int stockOf(Product product) {
+    private int stockOf(ProductDTO  product) {
         return Math.max(product.getAvailableQuantity(), 0);
     }
 
@@ -154,13 +154,13 @@ public class CartService {
             return;
         }
 
-        Map<Integer, Product> productsById = products.mapByIds(map.keySet());
+        Map<Integer, ProductDTO > productsById = products.mapByIds(map.keySet());
         Iterator<Map.Entry<Integer, Integer>> iterator = map.entrySet().iterator();
 
         while (iterator.hasNext()) {
             Map.Entry<Integer, Integer> entry = iterator.next();
 
-            Product product = productsById.get(entry.getKey());
+            ProductDTO product = productsById.get(entry.getKey());
 
             if (product == null) {
                 iterator.remove();
@@ -207,14 +207,14 @@ public class CartService {
     private CartResponse buildResponse(Map<Integer, Integer> map) {
         CartResponse response = new CartResponse();
 
-        Map<Integer, Product> productsById = map.isEmpty()
+        Map<Integer, ProductDTO > productsById = map.isEmpty()
                 ? Map.of()
                 : products.mapByIds(map.keySet());
 
         BigDecimal total = BigDecimal.ZERO;
 
         for (Map.Entry<Integer, Integer> entry : map.entrySet()) {
-            Product product = productsById.get(entry.getKey());
+            ProductDTO product = productsById.get(entry.getKey());
 
             if (product == null) {
                 continue;

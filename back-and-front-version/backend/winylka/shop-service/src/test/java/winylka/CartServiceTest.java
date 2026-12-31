@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpSession;
 import winylka.client.CatalogClient;
 import winylka.dto.CartResponse;
-import winylka.model.Product;
+import winylka.dto.ProductDTO;
 import winylka.service.CartService;
 
 import java.math.BigDecimal;
@@ -29,7 +29,7 @@ class CartServiceTest {
 
     @Test
     void shouldAddProductToCart() {
-        Product product = createProduct(1, 5, 0);
+        ProductDTO product = createProduct(1, 5, 0);
 
         mockProduct(product);
 
@@ -45,7 +45,7 @@ class CartServiceTest {
 
     @Test
     void shouldRejectAmountAboveAvailableStock() {
-        Product product = createProduct(1, 5, 3);
+        ProductDTO product = createProduct(1, 5, 3);
 
         mockProduct(product);
 
@@ -57,7 +57,7 @@ class CartServiceTest {
 
     @Test
     void shouldRemoveDeletedProductFromCart() {
-        Product product = createProduct(1, 5, 0);
+        ProductDTO product = createProduct(1, 5, 0);
 
         mockProduct(product);
 
@@ -73,7 +73,7 @@ class CartServiceTest {
 
     @Test
     void shouldReduceAmountWhenAvailableStockDecreases() {
-        Product product = createProduct(1, 5, 0);
+        ProductDTO product = createProduct(1, 5, 0);
 
         mockProduct(product);
 
@@ -93,8 +93,8 @@ class CartServiceTest {
 
     @Test
     void shouldCalculateTotalForMultipleProducts() {
-        Product first = createProduct(1, 5, 0);
-        Product second = createProduct(2, 5, 0);
+        ProductDTO first = createProduct(1, 5, 0);
+        ProductDTO second = createProduct(2, 5, 0);
 
         second.setPrice(new BigDecimal("30.00"));
 
@@ -106,7 +106,7 @@ class CartServiceTest {
                     java.util.Collection<Integer> ids =
                             invocation.getArgument(0);
 
-                    Map<Integer, Product> result =
+                    Map<Integer, ProductDTO> result =
                             new java.util.HashMap<>();
 
                     if (ids.contains(1)) {
@@ -131,7 +131,7 @@ class CartServiceTest {
         );
     }
 
-    private void mockProduct(Product product) {
+    private void mockProduct(ProductDTO product) {
         when(catalogClient.findById(product.getId()))
                 .thenReturn(product);
 
@@ -139,12 +139,12 @@ class CartServiceTest {
                 .thenReturn(Map.of(product.getId(), product));
     }
 
-    private Product createProduct(
+    private ProductDTO createProduct(
             int id,
             int stock,
             int reserved
     ) {
-        Product product = new Product();
+        ProductDTO product = new ProductDTO();
 
         product.setId(id);
         product.setArtist("Test Artist");

@@ -1,7 +1,5 @@
 package winylka.dto;
 
-import winylka.model.Product;
-
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,15 +7,15 @@ import java.util.List;
 public class CartResponse {
 
     public static class Line {
-        private Product item;
+        private ProductDTO item;
         private int amount;
         private BigDecimal lineTotal;
 
-        public Product getItem() {
+        public ProductDTO getItem() {
             return item;
         }
 
-        public void setItem(Product item) {
+        public void setItem(ProductDTO item) {
             this.item = item;
         }
 

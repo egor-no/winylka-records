@@ -5,7 +5,9 @@ import org.springframework.transaction.annotation.Transactional;
 import winylka.dto.*;
 import winylka.event.OrderShippedEvent;
 import winylka.infra.OrderRepository;
-import winylka.model.*;
+import winylka.model.CustomerOrder;
+import winylka.model.CustomerOrderItem;
+import winylka.model.OrderStatus;
 import org.springframework.stereotype.Service;
 import winylka.client.CatalogClient;
 import org.slf4j.Logger;
@@ -154,12 +156,12 @@ public class OrderService {
             );
         }
 
-        Map<Integer, Product> productsById = catalogClient.mapByIds(requestedAmounts.keySet());
+        Map<Integer, ProductDTO> productsById = catalogClient.mapByIds(requestedAmounts.keySet());
         for (Map.Entry<Integer, Integer> entry : requestedAmounts.entrySet()) {
             int productId = entry.getKey();
             int requestedAmount = entry.getValue();
 
-            Product product = productsById.get(productId);
+            ProductDTO product = productsById.get(productId);
 
             if (product == null) {
                 throw new IllegalArgumentException(
